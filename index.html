@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RESOLV — умный апскейл изображений</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: #101114;
+    --bg-soft: #17181c;
+    --panel: #1c1d22;
+    --line: #2a2b31;
+    --text: #e8e6e1;
+    --text-dim: #8b8d94;
+    --text-faint: #55565d;
+    --accent: #d9a441;
+    --accent-dim: #7a6535;
+    --teal: #4fd1c5;
+    --radius: 14px;
+    --display: 'Space Grotesk', sans-serif;
+    --body: 'Inter', sans-serif;
+    --mono: 'IBM Plex Mono', monospace;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{height:100%;}
+  body{
+    background:
+      radial-gradient(1200px 600px at 15% -10%, rgba(217,164,65,0.06), transparent 60%),
+      radial-gradient(900px 500px at 100% 10%, rgba(79,209,197,0.05), transparent 55%),
+      var(--bg);
+    color:var(--text);
+    font-family:var(--body);
+    min-height:100%;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    padding: 48px 20px 80px;
+  }
+  @media (prefers-reduced-motion: reduce){
+    *{ animation-duration: 0.001ms !important; animation-iteration-count:1 !important; transition-duration:0.001ms !important;}
+  }
+
+  .wrap{ width:100%; max-width:760px; }
+
+  header{ display:flex; align-items:center; justify-content:space-between; margin-bottom:56px; }
+  .brand{ display:flex; align-items:center; gap:10px; }
+  .brand-mark{
+    width:28px; height:28px; border-radius:7px;
+    background: linear-gradient(135deg, var(--accent), #b97f2a);
+    position:relative; flex-shrink:0;
+  }
+  .brand-mark::after{
+    content:""; position:absolute; inset:6px;
+    border:1.5px solid rgba(16,17,20,0.55); border-radius:3px;
+  }
+  .brand-name{
+    font-family:var(--display); font-weight:600; font-size:18px; letter-spacing:0.02em;
+  }
+  .brand-tag{ font-family:var(--mono); font-size:11px; color:var(--text-faint); letter-spacing:0.08em; }
+
+  h1{
+    font-family:var(--display); font-weight:700;
+    font-size:clamp(30px, 5vw, 42px); line-height:1.15;
+    letter-spacing:-0.01em; margin-bottom:14px;
+  }
+  h1 span{ color:var(--accent); }
+  .lede{ color:var(--text-dim); font-size:15.5px; line-height:1.6; max-width:520px; margin-bottom:40px;}
+
+  /* Dropzone */
+  .dropzone{
+    position:relative;
+    border:1.5px dashed var(--line);
+    border-radius:var(--radius);
+    background: var(--bg-soft);
+    padding: 56px 24px;
+    text-align:center;
+    cursor:pointer;
+    transition: border-color .25s ease, background .25s ease;
+    overflow:hidden;
+  }
+  .dropzone:hover, .dropzone.drag{
+    border-color: var(--accent-dim);
+    background:#1a1b20;
+  }
+  .dropzone.drag{ border-color:var(--accent); }
+  .dz-icon{
+    width:44px; height:44px; margin:0 auto 18px; opacity:0.85;
+  }
+  .dz-title{ font-family:var(--display); font-weight:600; font-size:17px; margin-bottom:6px; }
+  .dz-sub{ font-family:var(--mono); font-size:11.5px; color:var(--text-faint); letter-spacing:0.03em; }
+  input[type=file]{ display:none; }
+
+  /* grid ambience inside dropzone */
+  .grid-bg{
+    position:absolute; inset:0; opacity:0.35; pointer-events:none;
+    background-image:
+      linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px);
+    background-size: 28px 28px;
+    mask-image: radial-gradient(circle at center, black, transparent 75%);
+  }
+
+  /* Workspace (after upload) */
+  .workspace{ display:none; }
+  .workspace.active{ display:block; }
+
+  .stage{
+    border-radius:var(--radius);
+    background:var(--panel);
+    border:1px solid var(--line);
+    padding:20px;
+    margin-bottom:18px;
+  }
+
+  .readout{
+    display:flex; align-items:center; justify-content:space-between;
+    font-family:var(--mono); font-size:12px; color:var(--text-dim);
+    margin-bottom:16px; flex-wrap:wrap; gap:8px;
+  }
+  .readout .dims{ color:var(--text); }
+  .readout .arrow{ color:var(--accent); margin:0 6px; }
+  .status-pill{
+    font-family:var(--mono); font-size:11px; padding:4px 10px; border-radius:20px;
+    border:1px solid var(--line); color:var(--text-faint);
+  }
+  .status-pill.busy{ color:var(--accent); border-color:var(--accent-dim); }
+  .status-pill.done{ color:var(--teal); border-color:#2a4a47; }
+
+  /* image preview / scan / compare */
+  .preview-frame{
+    position:relative; width:100%; border-radius:10px; overflow:hidden;
+    background:#0c0d10; display:flex; align-items:center; justify-content:center;
+    min-height:220px;
+  }
+  .preview-frame img{ display:block; width:100%; height:auto; }
+
+  .scan-overlay{
+    position:absolute; inset:0; display:none; pointer-events:none;
+  }
+  .scan-overlay.active{ display:block; }
+  .scan-line{
+    position:absolute; left:0; right:0; height:2px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    box-shadow: 0 0 16px 2px rgba(217,164,65,0.55);
+    animation: scan 1.6s cubic-bezier(.4,0,.2,1) infinite;
+  }
+  @keyframes scan{
+    0%{ top:0%; opacity:0; }
+    8%{ opacity:1; }
+    92%{ opacity:1; }
+    100%{ top:100%; opacity:0; }
+  }
+  .scan-net{
+    position:absolute; inset:0; background-image:
+      linear-gradient(rgba(217,164,65,0.10) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(217,164,65,0.10) 1px, transparent 1px);
+    background-size:24px 24px;
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  @keyframes pulse{ 0%,100%{opacity:.35;} 50%{opacity:.7;} }
+
+  /* compare slider */
+  .compare{
+    position:relative; width:100%; border-radius:10px; overflow:hidden;
+    background:#0c0d10; display:none; user-select:none;
+  }
+  .compare.active{ display:block; }
+  .compare img{ display:block; width:100%; height:auto; pointer-events:none; }
+  .compare .after-wrap{
+    position:absolute; top:0; left:0; height:100%; width:50%; overflow:hidden;
+    border-right:1.5px solid var(--accent);
+  }
+  .compare .after-wrap img{ width:var(--imgw); max-width:none; height:100%; object-fit:cover; }
+  .compare-handle{
+    position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+    width:34px; height:34px; border-radius:50%;
+    background:var(--accent); color:#101114;
+    display:flex; align-items:center; justify-content:center;
+    font-size:13px; font-weight:700; cursor:ew-resize;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.4);
+  }
+  .tag{
+    position:absolute; top:10px; font-family:var(--mono); font-size:10.5px;
+    padding:3px 8px; border-radius:5px; background:rgba(16,17,20,0.75);
+    color:var(--text-dim); letter-spacing:0.06em; z-index:2;
+  }
+  .tag.before{ left:10px; }
+  .tag.after{ right:10px; }
+
+  /* controls */
+  .controls{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .scale-group{ display:flex; gap:6px; background:var(--bg-soft); padding:4px; border-radius:9px; border:1px solid var(--line); }
+  .scale-btn{
+    font-family:var(--mono); font-size:12.5px; color:var(--text-dim); background:transparent;
+    border:none; padding:7px 14px; border-radius:6px; cursor:pointer; transition: all .15s ease;
+  }
+  .scale-btn.active{ background:var(--accent); color:#101114; font-weight:600; }
+  .scale-btn:not(.active):hover{ color:var(--text); }
+
+  .btn{
+    font-family:var(--body); font-weight:600; font-size:13.5px;
+    padding:9px 18px; border-radius:8px; border:1px solid var(--line);
+    background:var(--bg-soft); color:var(--text); cursor:pointer;
+    transition: all .15s ease; display:inline-flex; align-items:center; gap:8px;
+  }
+  .btn:hover{ border-color:var(--accent-dim); }
+  .btn.primary{ background:var(--accent); color:#101114; border-color:var(--accent); }
+  .btn.primary:hover{ background:#e8b355; }
+  .btn:disabled{ opacity:0.4; cursor:not-allowed; }
+  .btn:focus-visible, .scale-btn:focus-visible, .dropzone:focus-visible{
+    outline: 2px solid var(--teal); outline-offset:2px;
+  }
+
+  .spacer{ flex:1; }
+  .reset-link{
+    font-family:var(--mono); font-size:11.5px; color:var(--text-faint);
+    background:none; border:none; cursor:pointer; text-decoration:underline;
+    text-underline-offset:3px;
+  }
+  .reset-link:hover{ color:var(--text-dim); }
+
+  footer{
+    margin-top:64px; font-family:var(--mono); font-size:11px; color:var(--text-faint);
+    text-align:center; letter-spacing:0.03em;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="brand">
+      <div class="brand-mark"></div>
+      <div>
+        <div class="brand-name">RESOLV</div>
+      </div>
+    </div>
+    <div class="brand-tag">v1 · локально в браузере</div>
+  </header>
+
+  <h1>Увеличь картинку<br><span>без потери резкости.</span></h1>
+  <p class="lede">Перетащи изображение — RESOLV поднимет разрешение в 2× или 4×, восстановит чёткость краёв и покажет разницу «до / после». Всё считается в твоём браузере, ничего не улетает на сервер.</p>
+
+  <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Загрузить изображение">
+    <div class="grid-bg"></div>
+    <svg class="dz-icon" viewBox="0 0 44 44" fill="none">
+      <rect x="4" y="8" width="36" height="28" rx="4" stroke="#8b8d94" stroke-width="1.6"/>
+      <circle cx="15" cy="18" r="3" stroke="#d9a441" stroke-width="1.6"/>
+      <path d="M4 30l10-9 8 7 6-5 12 10" stroke="#8b8d94" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    </svg>
+    <div class="dz-title">Перетащи файл сюда или нажми</div>
+    <div class="dz-sub">PNG · JPG · WEBP</div>
+    <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp">
+  </div>
+
+  <div class="workspace" id="workspace">
+    <div class="stage">
+      <div class="readout">
+        <div>
+          <span class="dims" id="dimsOriginal">— × —</span>
+          <span class="arrow">→</span>
+          <span class="dims" id="dimsResult">— × —</span>
+        </div>
+        <div class="status-pill" id="statusPill">ожидание</div>
+      </div>
+
+      <div class="preview-frame" id="previewFrame">
+        <img id="previewImg" alt="Загруженное изображение">
+        <div class="scan-overlay" id="scanOverlay">
+          <div class="scan-net"></div>
+          <div class="scan-line"></div>
+        </div>
+      </div>
+
+      <div class="compare" id="compare">
+        <span class="tag before">ДО</span>
+        <span class="tag after">ПОСЛЕ</span>
+        <img id="compareBase" alt="Результат апскейла">
+        <div class="after-wrap" id="afterWrap">
+          <img id="compareAfter" alt="">
+        </div>
+        <div class="compare-handle" id="compareHandle">⇄</div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="scale-group" role="group" aria-label="Множитель увеличения">
+        <button class="scale-btn active" data-scale="2">2×</button>
+        <button class="scale-btn" data-scale="4">4×</button>
+      </div>
+      <button class="btn primary" id="processBtn">Улучшить</button>
+      <button class="btn" id="downloadBtn" disabled>Скачать</button>
+      <div class="spacer"></div>
+      <button class="reset-link" id="resetBtn">выбрать другое изображение</button>
+    </div>
+  </div>
+
+  <footer>сделано для друзей · открой на телефоне, тоже работает</footer>
+</div>
+
+<script>
+(function(){
+  const dropzone = document.getElementById('dropzone');
+  const fileInput = document.getElementById('fileInput');
+  const workspace = document.getElementById('workspace');
+  const previewImg = document.getElementById('previewImg');
+  const previewFrame = document.getElementById('previewFrame');
+  const scanOverlay = document.getElementById('scanOverlay');
+  const dimsOriginal = document.getElementById('dimsOriginal');
+  const dimsResult = document.getElementById('dimsResult');
+  const statusPill = document.getElementById('statusPill');
+  const processBtn = document.getElementById('processBtn');
+  const downloadBtn = document.getElementById('downloadBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const scaleBtns = document.querySelectorAll('.scale-btn');
+  const compare = document.getElementById('compare');
+  const compareBase = document.getElementById('compareBase');
+  const compareAfter = document.getElementById('compareAfter');
+  const afterWrap = document.getElementById('afterWrap');
+  const compareHandle = document.getElementById('compareHandle');
+
+  let currentImage = null;   // HTMLImageElement
+  let currentScale = 2;
+  let resultCanvas = null;
+  const MAX_OUTPUT_DIM = 4200; // safety cap so huge uploads don't lock up the tab
+
+  // ---------- upload handling ----------
+  dropzone.addEventListener('click', () => fileInput.click());
+  dropzone.addEventListener('keydown', e => { if(e.key==='Enter' || e.key===' ') fileInput.click(); });
+
+  ['dragover','dragenter'].forEach(evt=>{
+    dropzone.addEventListener(evt, e=>{ e.preventDefault(); dropzone.classList.add('drag'); });
+  });
+  ['dragleave','drop'].forEach(evt=>{
+    dropzone.addEventListener(evt, e=>{ e.preventDefault(); dropzone.classList.remove('drag'); });
+  });
+  dropzone.addEventListener('drop', e=>{
+    const f = e.dataTransfer.files[0];
+    if(f) loadFile(f);
+  });
+  fileInput.addEventListener('change', e=>{
+    const f = e.target.files[0];
+    if(f) loadFile(f);
+  });
+
+  function loadFile(file){
+    if(!file.type.startsWith('image/')) return;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      currentImage = img;
+      previewImg.src = url;
+      dimsOriginal.textContent = `${img.naturalWidth} × ${img.naturalHeight}`;
+      dimsResult.textContent = '— × —';
+      statusPill.textContent = 'готово к обработке';
+      statusPill.className = 'status-pill';
+      compare.classList.remove('active');
+      previewFrame.style.display = 'flex';
+      downloadBtn.disabled = true;
+      workspace.classList.add('active');
+      workspace.scrollIntoView({behavior:'smooth', block:'start'});
+    };
+    img.src = url;
+  }
+
+  resetBtn.addEventListener('click', () => {
+    workspace.classList.remove('active');
+    fileInput.value = '';
+    currentImage = null;
+  });
+
+  scaleBtns.forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      scaleBtns.forEach(b=>b.classList.remove('active'));
+      btn.classList.add('active');
+      currentScale = parseInt(btn.dataset.scale, 10);
+    });
+  });
+
+  // ---------- processing ----------
+  processBtn.addEventListener('click', async () => {
+    if(!currentImage) return;
+    statusPill.textContent = 'обработка…';
+    statusPill.className = 'status-pill busy';
+    scanOverlay.classList.add('active');
+    processBtn.disabled = true;
+    downloadBtn.disabled = true;
+
+    // let the scan animation paint before the (synchronous) heavy work starts
+    await new Promise(r => setTimeout(r, 350));
+
+    try{
+      resultCanvas = await upscaleImage(currentImage, currentScale);
+      const w = resultCanvas.width, h = resultCanvas.height;
+      dimsResult.textContent = `${w} × ${h}`;
+      showCompare(currentImage, resultCanvas);
+      statusPill.textContent = 'готово';
+      statusPill.className = 'status-pill done';
+      downloadBtn.disabled = false;
+    }catch(err){
+      console.error(err);
+      statusPill.textContent = 'ошибка обработки';
+      statusPill.className = 'status-pill';
+    }finally{
+      scanOverlay.classList.remove('active');
+      processBtn.disabled = false;
+    }
+  });
+
+  // progressive 2x steps + unsharp mask, capped to MAX_OUTPUT_DIM
+  async function upscaleImage(img, scale){
+    let targetW = img.naturalWidth * scale;
+    let targetH = img.naturalHeight * scale;
+    if(Math.max(targetW, targetH) > MAX_OUTPUT_DIM){
+      const ratio = MAX_OUTPUT_DIM / Math.max(targetW, targetH);
+      targetW = Math.round(targetW * ratio);
+      targetH = Math.round(targetH * ratio);
+    }
+
+    let srcCanvas = document.createElement('canvas');
+    srcCanvas.width = img.naturalWidth;
+    srcCanvas.height = img.naturalHeight;
+    let sctx = srcCanvas.getContext('2d');
+    sctx.drawImage(img, 0, 0);
+
+    let curW = srcCanvas.width, curH = srcCanvas.height;
+    let curCanvas = srcCanvas;
+
+    // step up by doubling until we reach (or just pass) target size —
+    // repeated 2x steps with high-quality smoothing look sharper than one huge jump
+    while(curW < targetW || curH < targetH){
+      const nextW = Math.min(Math.round(curW * 2), targetW);
+      const nextH = Math.min(Math.round(curH * 2), targetH);
+      const stepCanvas = document.createElement('canvas');
+      stepCanvas.width = nextW;
+      stepCanvas.height = nextH;
+      const stepCtx = stepCanvas.getContext('2d');
+      stepCtx.imageSmoothingEnabled = true;
+      stepCtx.imageSmoothingQuality = 'high';
+      stepCtx.drawImage(curCanvas, 0, 0, nextW, nextH);
+      curCanvas = stepCanvas;
+      curW = nextW; curH = nextH;
+      // yield to the browser so the scan animation keeps moving on big images
+      await new Promise(r => setTimeout(r, 0));
+    }
+
+    unsharpMask(curCanvas, 0.55, 1);
+    return curCanvas;
+  }
+
+  // classic unsharp mask: blur a copy, push original away from the blur along the difference
+  function unsharpMask(canvas, amount, radius){
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height;
+    const original = ctx.getImageData(0, 0, w, h);
+
+    ctx.save();
+    ctx.filter = `blur(${radius}px)`;
+    ctx.drawImage(canvas, 0, 0);
+    ctx.restore();
+    const blurred = ctx.getImageData(0, 0, w, h);
+
+    const out = ctx.createImageData(w, h);
+    const o = original.data, b = blurred.data, d = out.data;
+    for(let i = 0; i < o.length; i += 4){
+      d[i]   = clamp(o[i]   + (o[i]   - b[i])   * amount);
+      d[i+1] = clamp(o[i+1] + (o[i+1] - b[i+1]) * amount);
+      d[i+2] = clamp(o[i+2] + (o[i+2] - b[i+2]) * amount);
+      d[i+3] = o[i+3];
+    }
+    ctx.putImageData(out, 0, 0);
+  }
+  function clamp(v){ return v < 0 ? 0 : v > 255 ? 255 : v; }
+
+  // ---------- before/after compare ----------
+  function showCompare(origImg, canvas){
+    previewFrame.style.display = 'none';
+    compare.classList.add('active');
+    const resultURL = canvas.toDataURL('image/png');
+    compareBase.src = resultURL;
+    compareAfter.src = origImg.src;
+    // after-wrap shows the ORIGINAL clipped to a width; base shows the RESULT full-width
+    // sizing: afterWrap image must match displayed width of compareBase
+    requestAnimationFrame(() => {
+      const displayedW = compareBase.clientWidth;
+      afterWrap.style.setProperty('--imgw', displayedW + 'px');
+      setHandle(50);
+    });
+  }
+
+  function setHandle(pct){
+    pct = Math.max(4, Math.min(96, pct));
+    afterWrap.style.width = pct + '%';
+    compareHandle.style.left = pct + '%';
+  }
+
+  let dragging = false;
+  compareHandle.addEventListener('pointerdown', e => { dragging = true; compareHandle.setPointerCapture(e.pointerId); });
+  compareHandle.addEventListener('pointerup', () => dragging = false);
+  compareHandle.addEventListener('pointermove', e => {
+    if(!dragging) return;
+    const rect = compare.getBoundingClientRect();
+    const pct = ((e.clientX - rect.left) / rect.width) * 100;
+    setHandle(pct);
+  });
+  compare.addEventListener('click', e => {
+    if(e.target === compareHandle) return;
+    const rect = compare.getBoundingClientRect();
+    const pct = ((e.clientX - rect.left) / rect.width) * 100;
+    setHandle(pct);
+  });
+
+  window.addEventListener('resize', () => {
+    if(compare.classList.contains('active')){
+      const displayedW = compareBase.clientWidth;
+      afterWrap.style.setProperty('--imgw', displayedW + 'px');
+    }
+  });
+
+  // ---------- download ----------
+  downloadBtn.addEventListener('click', () => {
+    if(!resultCanvas) return;
+    resultCanvas.toBlob(blob => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `resolv-upscaled-${resultCanvas.width}x${resultCanvas.height}.png`;
+      a.click();
+    }, 'image/png');
+  });
+})();
+</script>
+</body>
+</html>
